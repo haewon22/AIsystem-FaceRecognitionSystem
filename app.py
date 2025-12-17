@@ -2,13 +2,10 @@ import logging
 import os
 from pathlib import Path
 from typing import Any, Optional
-from uuid import uuid4
-from datetime import datetime
 
 from fastapi import FastAPI, File, HTTPException, UploadFile
 
 from pipeline import (
-    calculate_face_similarity_with_debug,
     calculate_face_similarity,
     get_embedding_from_image,
 )
@@ -22,8 +19,6 @@ from triton_service import (
 )
 
 MODEL_REPO = Path(__file__).parent / "model_repository"
-DEBUG_DIR = Path(os.getenv("DEBUG_DIR", "/app/debug_outputs"))
-DEBUG_SAVE = os.getenv("DEBUG_SAVE", "0") == "1"
 
 app = FastAPI(
     title="FR Triton API",
@@ -34,39 +29,6 @@ app = FastAPI(
 _server_handle: Optional[Any] = None
 _triton_client: Optional[Any] = None
 logger = logging.getLogger("fr_triton_app")
-
-
-def _save_debug_images(prefix: str, debug: dict):
-    from io import BytesIO
-    from PIL import Image
-
-    DEBUG_DIR.mkdir(parents=True, exist_ok=True)
-
-    ts = datetime.now().strftime("%Y%m%d_%H%M%S")
-    uid = uuid4().hex[:8]
-    base = f"{ts}_{prefix}_{uid}"
-
-    det_overlay = debug.get("det_input_overlay_bytes")
-    if det_overlay:
-        Image.open(BytesIO(det_overlay)).convert("RGB").save(
-            DEBUG_DIR / f"{base}_det_overlay.png"
-        )
-
-    orig_overlay = debug.get("orig_overlay_bytes")
-    if orig_overlay:
-        Image.open(BytesIO(orig_overlay)).convert("RGB").save(
-            DEBUG_DIR / f"{base}_orig_overlay.png"
-        )
-
-    aligned_bytes = debug.get("aligned_bytes")
-    if aligned_bytes:
-        Image.open(BytesIO(aligned_bytes)).convert("RGB").save(
-            DEBUG_DIR / f"{base}_aligned.png"
-        )
-
-    used_alignment = debug.get("used_alignment", None)
-    if used_alignment is not None:
-        (DEBUG_DIR / f"{base}_used_alignment.txt").write_text(str(bool(used_alignment)))
 
 
 @app.on_event("startup")
@@ -141,15 +103,7 @@ async def face_similarity(
     content_a, content_b = await image_a.read(), await image_b.read()
 
     try:
-        if DEBUG_SAVE:
-            score, dbg_a, dbg_b = calculate_face_similarity_with_debug(
-                _triton_client, content_a, content_b, conf_thresh=0.5
-            )
-            _save_debug_images("A", dbg_a)
-            _save_debug_images("B", dbg_b)
-        else:
-            score = calculate_face_similarity(_triton_client, content_a, content_b)
-
+        score = calculate_face_similarity(_triton_client, content_a, content_b)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except Exception as exc:

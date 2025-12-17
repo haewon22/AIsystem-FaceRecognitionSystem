@@ -44,7 +44,7 @@ def launch_uvicorn(python_bin: Path) -> None:
         "--host",
         "0.0.0.0",
         "--port",
-        "5004",
+        "3000",
     ]
     print(f"[run] Launching: {' '.join(cmd)}")
     subprocess.check_call(cmd)
